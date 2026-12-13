@@ -1,0 +1,7 @@
+.ticket-build/
+/ticket-app
+/ticket-app.exe
+/coverage.out
+/.agents
+/.codex
+/.aws

@@ -1,0 +1,168 @@
+x-ticket-app: &ticket-app
+  build: .
+  restart: on-failure
+  networks:
+    - tickets-net
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+    - tickets-net
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "admin", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+    - tickets-net
+
+  kafka:
+    image: apache/kafka:4.1.1
+    container_name: kafka
+    environment:
+      - CLUSTER_ID=5L6g3nShT-eMCtK--X86sw  # Фиксированный кластер ID
+      - KAFKA_NODE_ID=1
+      - KAFKA_PROCESS_ROLES=broker,controller
+      - KAFKA_LISTENERS=PLAINTEXT_HOST://:9092,PLAINTEXT_DOCKER://:9094,CONTROLLER://:9093
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT_HOST://localhost:9092,PLAINTEXT_DOCKER://kafka:9094
+      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,PLAINTEXT_DOCKER:PLAINTEXT
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT_DOCKER
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+      - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
+      - KAFKA_LOG_DIRS=/var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+    networks:
+      - tickets-net
+
+  ticket-db-init:
+    image: postgres:15-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: admin
+    volumes:
+      - ./scripts/ticket_databases.sql:/ticket_databases.sql:ro
+    command: ["psql", "-h", "postgres", "-U", "admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/ticket_databases.sql"]
+    networks:
+      - tickets-net
+
+  ticket-topic-init:
+    image: apache/kafka:4.1.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9094", "--create", "--if-not-exists", "--topic", "ticket.events", "--partitions", "1", "--replication-factor", "1"]
+    networks:
+      - tickets-net
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    restart: unless-stopped
+    depends_on:
+      ticket-topic-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: tickets
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9094
+      KAFKA_CLUSTERS_0_READONLY: "true"
+    networks:
+      - tickets-net
+
+  history-service:
+    <<: *ticket-app
+    depends_on:
+      ticket-db-init:
+        condition: service_completed_successfully
+      ticket-topic-init:
+        condition: service_completed_successfully
+    environment:
+      APP_SERVICE: history
+      LISTEN_ADDR: ":50051"
+      DATABASE_URL: postgres://admin:admin@postgres:5432/history_db?sslmode=disable
+      KAFKA_BROKER: kafka:9094
+
+  notification-service:
+    <<: *ticket-app
+    depends_on:
+      ticket-db-init:
+        condition: service_completed_successfully
+      ticket-topic-init:
+        condition: service_completed_successfully
+    environment:
+      APP_SERVICE: notification
+      LISTEN_ADDR: ":50052"
+      DATABASE_URL: postgres://admin:admin@postgres:5432/notification_db?sslmode=disable
+      KAFKA_BROKER: kafka:9094
+
+  ticket-service:
+    <<: *ticket-app
+    depends_on:
+      ticket-db-init:
+        condition: service_completed_successfully
+      ticket-topic-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      history-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    environment:
+      APP_SERVICE: ticket
+      LISTEN_ADDR: ":8080"
+      DATABASE_URL: postgres://admin:admin@postgres:5432/tickets_db?sslmode=disable
+      KAFKA_BROKER: kafka:9094
+      REDIS_ADDR: redis:6379
+      HISTORY_ADDR: history-service:50051
+      NOTIFICATION_ADDR: notification-service:50052
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  redis_data:
+  postgres_data:
+  kafka_data:
+
+networks:
+  tickets-net:
+    name: tickets-net
+    driver: bridge
