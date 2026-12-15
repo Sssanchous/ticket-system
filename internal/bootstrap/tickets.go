@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"github.com/jackc/pgx/v5/pgxpool"
 	httpSwagger "github.com/swaggo/http-swagger"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -15,16 +16,23 @@ import (
 
 	"ticket-system/config"
 	ticketapi "ticket-system/internal/api/ticket_api"
-	"ticket-system/internal/events/producer"
 	"ticket-system/internal/pb/swagger"
 	pb "ticket-system/internal/pb/ticket_api"
+	"ticket-system/internal/producer"
 	"ticket-system/internal/services/ticketservice"
-	"ticket-system/internal/storage/pgstorage"
 	"ticket-system/internal/storage/redisstorage"
+	"ticket-system/internal/storage/ticketstorage"
 )
 
-// подготовка + запуск сервиса заявок
-func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStorage pgstorage.TicketStorage) error {
+// готовим таблицы заявок и outbox, запускаем HTTP API и продюсер Kafka
+func RunTicket(ctx context.Context, settings config.TicketConfig, database *pgxpool.Pool) error {
+	setup, cancel := context.WithTimeout(ctx, setupTimeout)
+	ticketStorage, err := ticketstorage.NewTicketStorage(setup, database)
+	cancel()
+	if err != nil {
+		return err
+	}
+
 	// настраиваем связь с сервисами истории и уведомлений через gRPC
 	transport := grpc.WithTransportCredentials(insecure.NewCredentials())
 	historyConnection, err := grpc.NewClient(settings.HistoryAddress, transport)

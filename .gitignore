@@ -1,6 +1,10 @@
 .ticket-build/
-/ticket-app
-/ticket-app.exe
+/ticket
+/history
+/notification
+/ticket.exe
+/history.exe
+/notification.exe
 /coverage.out
 /.agents
 /.codex

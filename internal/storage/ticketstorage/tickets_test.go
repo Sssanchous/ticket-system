@@ -1,4 +1,4 @@
-package pgstorage
+package ticketstorage
 
 import (
 	"context"
@@ -94,40 +94,6 @@ func TestGetTicketReadsRequestedID(test *testing.T) {
 	if err != nil || ticket.ID != 42 || !strings.Contains(database.readSQL, "WHERE id = $1") ||
 		!slices.Equal(database.readArgs, []any{int64(42)}) {
 		test.Fatalf("GET ticket 42: %s %v, error %v", database.readSQL, database.readArgs, err)
-	}
-}
-
-// проверяем, что SQL защищает историю от повторов по event_id
-func TestHistoryIgnoresDuplicateEventID(test *testing.T) {
-	database := &testDB{}
-	storage, err := NewHistoryStorage(test.Context(), database)
-	if err != nil || !strings.Contains(database.writeSQL, "event_id BIGINT NOT NULL UNIQUE") {
-		test.Fatalf("history must have a unique event_id: %v", err)
-	}
-	entry := models.HistoryEntry{EventID: 7, TicketID: 42, NewStatus: "new", CreatedAt: ticketUpdatedAt}
-	if err := storage.SaveHistoryEntry(test.Context(), entry); err != nil {
-		test.Fatal(err)
-	}
-	if !strings.Contains(database.writeSQL, "ON CONFLICT (event_id) DO NOTHING") ||
-		!slices.Equal(database.writeArgs, []any{entry.EventID, entry.TicketID, "", "new", entry.CreatedAt}) {
-		test.Fatalf("history insert: %s %v", database.writeSQL, database.writeArgs)
-	}
-}
-
-// проверяем текст уведомления и защиту от повторов по event_id
-func TestNotificationsIgnoreDuplicateEventID(test *testing.T) {
-	database := &testDB{}
-	storage, err := NewNotificationStorage(test.Context(), database)
-	if err != nil || !strings.Contains(database.writeSQL, "event_id BIGINT NOT NULL UNIQUE") {
-		test.Fatalf("notifications must have a unique event_id: %v", err)
-	}
-	notice := models.Notification{EventID: 7, TicketID: 42, Message: "Заявка №42 создана", CreatedAt: ticketUpdatedAt}
-	if err := storage.SaveNotification(test.Context(), notice); err != nil {
-		test.Fatal(err)
-	}
-	if !strings.Contains(database.writeSQL, "ON CONFLICT (event_id) DO NOTHING") ||
-		!slices.Equal(database.writeArgs, []any{notice.EventID, notice.TicketID, notice.Message, notice.CreatedAt}) {
-		test.Fatalf("notification insert: %s %v", database.writeSQL, database.writeArgs)
 	}
 }
 

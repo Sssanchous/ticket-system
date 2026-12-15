@@ -1,5 +1,4 @@
 x-ticket-app: &ticket-app
-  build: .
   restart: on-failure
   networks:
     - tickets-net
@@ -109,32 +108,39 @@ services:
 
   history-service:
     <<: *ticket-app
+    build:
+      context: .
+      target: history
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
       ticket-topic-init:
         condition: service_completed_successfully
     environment:
-      APP_SERVICE: history
       LISTEN_ADDR: ":50051"
       DATABASE_URL: postgres://admin:admin@postgres:5432/history_db?sslmode=disable
       KAFKA_BROKER: kafka:9094
 
   notification-service:
     <<: *ticket-app
+    build:
+      context: .
+      target: notification
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
       ticket-topic-init:
         condition: service_completed_successfully
     environment:
-      APP_SERVICE: notification
       LISTEN_ADDR: ":50052"
       DATABASE_URL: postgres://admin:admin@postgres:5432/notification_db?sslmode=disable
       KAFKA_BROKER: kafka:9094
 
   ticket-service:
     <<: *ticket-app
+    build:
+      context: .
+      target: ticket
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
@@ -147,7 +153,6 @@ services:
       notification-service:
         condition: service_started
     environment:
-      APP_SERVICE: ticket
       LISTEN_ADDR: ":8080"
       DATABASE_URL: postgres://admin:admin@postgres:5432/tickets_db?sslmode=disable
       KAFKA_BROKER: kafka:9094

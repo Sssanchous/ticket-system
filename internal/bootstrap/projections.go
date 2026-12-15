@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	"ticket-system/config"
-	"ticket-system/internal/events/consumer"
+	"ticket-system/internal/consumer"
 	"ticket-system/internal/models"
 )
 

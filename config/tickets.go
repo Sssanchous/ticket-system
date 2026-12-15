@@ -23,8 +23,7 @@ type TicketConfig struct {
 }
 
 // читаем переменные окружения и проверяем настройки выбранного сервиса
-func LoadAndValidate() (TicketConfig, error) {
-	role := os.Getenv("APP_SERVICE")
+func LoadAndValidate(role string) (TicketConfig, error) {
 	requiredAddresses := []string{"LISTEN_ADDR", "KAFKA_BROKER"}
 	switch role {
 	case "ticket":
@@ -32,7 +31,7 @@ func LoadAndValidate() (TicketConfig, error) {
 	case "history", "notification":
 		// Этим сервисам достаточно адресов прослушивания и Kafka.
 	default:
-		return TicketConfig{}, fmt.Errorf("unknown APP_SERVICE %q", role)
+		return TicketConfig{}, fmt.Errorf("unknown service %q", role)
 	}
 	// проверяем адреса, которые нужны этой роли
 	addresses := make(map[string]string)

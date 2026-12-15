@@ -2,50 +2,35 @@ package bootstrap
 
 import (
 	"context"
-	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ticket-system/config"
-	"ticket-system/internal/storage/pgstorage"
 )
 
-// подключаем базу и запускаем микросервис, выбранный через APP_SERVICE
-func RunTicketApp(ctx context.Context, settings config.TicketConfig) error {
-	// создаём пул подключений к PostgreSQL
+const setupTimeout = 10 * time.Second
+
+// каждая точка входа передаёт свою функцию запуска и имя сервиса
+func RunCommand(role string, run func(context.Context, config.TicketConfig, *pgxpool.Pool) error) error {
+	settings, err := config.LoadAndValidate(role)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// открываем пул только для базы текущего сервиса
 	database, err := pgxpool.NewWithConfig(ctx, settings.Database)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
 
-	setup, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	switch settings.Role {
-	case "history":
-		historyStorage, err := pgstorage.NewHistoryStorage(setup, database)
-		if err != nil {
-			return err
-		}
-		service, server := initHistoryService(historyStorage)
-		return serveProjection(ctx, server, settings, service.HandleTicketEvent)
-	case "notification":
-		notificationStorage, err := pgstorage.NewNotificationStorage(setup, database)
-		if err != nil {
-			return err
-		}
-		service, server := initNotificationService(notificationStorage)
-		return serveProjection(ctx, server, settings, service.HandleTicketEvent)
-	case "ticket":
-		ticketStorage, err := pgstorage.NewTicketStorage(setup, database)
-		if err != nil {
-			return err
-		}
-		return serveTickets(ctx, settings, ticketStorage)
-	default:
-		return fmt.Errorf("unknown APP_SERVICE %q", settings.Role)
-	}
+	return run(ctx, settings, database)
 }
 
 // Остановка фоновой задачи должна завершиться до закрытия соединения с базой.
