@@ -2,6 +2,7 @@ package models
 
 import "testing"
 
+// проверяем, из какого статуса разрешён переход и когда перехода нет
 func TestPreviousTicketStatus(test *testing.T) {
 	for _, transition := range []struct {
 		status   string
@@ -20,6 +21,7 @@ func TestPreviousTicketStatus(test *testing.T) {
 	}
 }
 
+// проверяем текст уведомления о создании заявки
 func TestCreatedTicketNotification(test *testing.T) {
 	event := TicketEvent{TicketID: 42, Type: TicketCreated}
 	if message := event.NotificationMessage(); message != "Заявка №42 создана" {
@@ -27,6 +29,7 @@ func TestCreatedTicketNotification(test *testing.T) {
 	}
 }
 
+// проверяем, что уведомление содержит номер заявки, старый и новый статусы
 func TestChangedStatusNotification(test *testing.T) {
 	event := TicketEvent{TicketID: 42, Type: TicketStatusChanged, OldStatus: StatusInProgress, NewStatus: StatusClosed}
 	if message := event.NotificationMessage(); message != "Статус заявки №42 изменён с in_progress на closed" {

@@ -16,6 +16,7 @@ import (
 
 var ticketUpdatedAt = time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC)
 
+// проверяем, что заявка и событие о создании сохраняются в одной транзакции
 func TestCreateTicketCommitsTicketAndEventTogether(test *testing.T) {
 	database := &testDB{}
 	database.transaction.status = "new"
@@ -31,6 +32,7 @@ func TestCreateTicketCommitsTicketAndEventTogether(test *testing.T) {
 	}
 }
 
+// имитируем сбой записи в outbox и проверяем откат транзакции
 func TestCreateTicketRollsBackWhenEventFails(test *testing.T) {
 	database := &testDB{}
 	database.transaction.status = "new"
@@ -42,6 +44,7 @@ func TestCreateTicketRollsBackWhenEventFails(test *testing.T) {
 	}
 }
 
+// проверяем, что в работу можно взять только новую заявку
 func TestChangeTicketStatusChecksPreviousStatus(test *testing.T) {
 	database := &testDB{}
 	database.transaction.status = "in_progress"
@@ -54,11 +57,13 @@ func TestChangeTicketStatusChecksPreviousStatus(test *testing.T) {
 		!slices.Equal(transaction.readArgs, []any{"in_progress", int64(42), "new"}) {
 		test.Fatalf("unexpected UPDATE: %s %v", transaction.readSQL, transaction.readArgs)
 	}
+	// сверяем старый и новый статусы в событии и проверяем подтверждение транзакции
 	if !transaction.committed || !slices.Equal(transaction.writeArgs, []any{int64(42), models.TicketStatusChanged, "new", "in_progress", ticketUpdatedAt}) {
 		test.Fatalf("unexpected status event: %v", transaction.writeArgs)
 	}
 }
 
+// повторная установка того же статуса не должна создавать событие
 func TestRepeatStatusKeepsOriginalEvent(test *testing.T) {
 	database := &testDB{}
 	database.status = "in_progress"
@@ -69,6 +74,7 @@ func TestRepeatStatusKeepsOriginalEvent(test *testing.T) {
 	}
 }
 
+// попытка сразу закрыть новую заявку должна вернуть ошибку без записи в outbox
 func TestChangeTicketStatusRejectsSkippedStage(test *testing.T) {
 	database := &testDB{}
 	database.status = "new"
@@ -79,6 +85,7 @@ func TestChangeTicketStatusRejectsSkippedStage(test *testing.T) {
 	}
 }
 
+// проверяем, что запрос ищет заявку по переданному ID
 func TestGetTicketReadsRequestedID(test *testing.T) {
 	database := &testDB{}
 	database.status = "new"
@@ -90,38 +97,41 @@ func TestGetTicketReadsRequestedID(test *testing.T) {
 	}
 }
 
+// проверяем, что SQL защищает историю от повторов по event_id
 func TestHistoryIgnoresDuplicateEventID(test *testing.T) {
 	database := &testDB{}
 	storage, err := NewHistoryStorage(test.Context(), database)
 	if err != nil || !strings.Contains(database.writeSQL, "event_id BIGINT NOT NULL UNIQUE") {
 		test.Fatalf("history must have a unique event_id: %v", err)
 	}
-	event := models.TicketEvent{ID: 7, TicketID: 42, NewStatus: "new"}
-	if err := storage.SaveHistoryEvent(test.Context(), event); err != nil {
+	entry := models.HistoryEntry{EventID: 7, TicketID: 42, NewStatus: "new", CreatedAt: ticketUpdatedAt}
+	if err := storage.SaveHistoryEntry(test.Context(), entry); err != nil {
 		test.Fatal(err)
 	}
 	if !strings.Contains(database.writeSQL, "ON CONFLICT (event_id) DO NOTHING") ||
-		!slices.Equal(database.writeArgs, []any{event.ID, event.TicketID, "", "new", event.CreatedAt}) {
+		!slices.Equal(database.writeArgs, []any{entry.EventID, entry.TicketID, "", "new", entry.CreatedAt}) {
 		test.Fatalf("history insert: %s %v", database.writeSQL, database.writeArgs)
 	}
 }
 
+// проверяем текст уведомления и защиту от повторов по event_id
 func TestNotificationsIgnoreDuplicateEventID(test *testing.T) {
 	database := &testDB{}
 	storage, err := NewNotificationStorage(test.Context(), database)
 	if err != nil || !strings.Contains(database.writeSQL, "event_id BIGINT NOT NULL UNIQUE") {
 		test.Fatalf("notifications must have a unique event_id: %v", err)
 	}
-	event := models.TicketEvent{ID: 7, TicketID: 42, Type: models.TicketCreated}
-	if err := storage.SaveNotification(test.Context(), event); err != nil {
+	notice := models.Notification{EventID: 7, TicketID: 42, Message: "Заявка №42 создана", CreatedAt: ticketUpdatedAt}
+	if err := storage.SaveNotification(test.Context(), notice); err != nil {
 		test.Fatal(err)
 	}
 	if !strings.Contains(database.writeSQL, "ON CONFLICT (event_id) DO NOTHING") ||
-		!slices.Equal(database.writeArgs, []any{event.ID, event.TicketID, "Заявка №42 создана", event.CreatedAt}) {
+		!slices.Equal(database.writeArgs, []any{notice.EventID, notice.TicketID, notice.Message, notice.CreatedAt}) {
 		test.Fatalf("notification insert: %s %v", database.writeSQL, database.writeArgs)
 	}
 }
 
+// проверяем выбор первого события по event_id и ответ при пустой очереди
 func TestNextTicketEventReadsOldestPendingEvent(test *testing.T) {
 	database := &testDB{}
 	storage := TicketStorage{database: database}
@@ -132,6 +142,7 @@ func TestNextTicketEventReadsOldestPendingEvent(test *testing.T) {
 	}
 }
 
+// проверяем, что удаляем из outbox только событие с указанным ID
 func TestDeleteTicketEventRemovesOnlyConfirmedID(test *testing.T) {
 	database := &testDB{}
 	storage := TicketStorage{database: database}
@@ -143,7 +154,7 @@ func TestDeleteTicketEventRemovesOnlyConfirmedID(test *testing.T) {
 	}
 }
 
-// Запросы к пулу и к открытой транзакции записываются отдельно.
+// отдельно записываем запросы к пулу и запросы внутри транзакции
 type testDB struct {
 	queryRecorder
 	transaction queryRecorder
@@ -153,6 +164,7 @@ func (database *testDB) Begin(context.Context) (pgx.Tx, error) {
 	return &database.transaction, nil
 }
 
+// запоминаем SQL, аргументы и результат транзакции без подключения к PostgreSQL
 type queryRecorder struct {
 	pgx.Tx
 	status     ticketStatusRow
@@ -185,6 +197,7 @@ func (recorder *queryRecorder) Rollback(context.Context) error {
 	return nil
 }
 
+// имитируем ответ базы с одной заявкой или пустой результат, если статус не задан
 type ticketStatusRow string
 
 func (status ticketStatusRow) Scan(columns ...any) error {

@@ -12,10 +12,21 @@ import (
 	pb "ticket-system/internal/pb/ticket_api"
 )
 
+type projectionServiceStub struct {
+	err error
+}
+
+func (service projectionServiceStub) GetHistory(_ context.Context, ticketID int64) ([]models.HistoryEntry, error) {
+	return []models.HistoryEntry{{TicketID: ticketID, EventID: 7, OldStatus: "new", NewStatus: "in_progress"}}, service.err
+}
+
+func (service projectionServiceStub) GetNotifications(_ context.Context, ticketID int64) ([]models.Notification, error) {
+	return []models.Notification{{TicketID: ticketID, EventID: 7, Message: "Заявка №42 создана"}}, service.err
+}
+
+// проверяем, что в ответе есть ID заявки, ID события и оба статуса
 func TestHistoryReturnsTicketStatusChange(test *testing.T) {
-	handler := History{ListTicketHistory: func(_ context.Context, ticketID int64) ([]models.HistoryEntry, error) {
-		return []models.HistoryEntry{{TicketID: ticketID, EventID: 7, OldStatus: "new", NewStatus: "in_progress"}}, nil
-	}}
+	handler := NewHistory(projectionServiceStub{})
 	response, err := handler.GetHistory(test.Context(), &pb.EventsRequest{TicketId: 42})
 	if err != nil || len(response.GetHistory()) != 1 {
 		test.Fatalf("history for ticket 42: %v, %v", response, err)
@@ -26,10 +37,9 @@ func TestHistoryReturnsTicketStatusChange(test *testing.T) {
 	}
 }
 
+// проверяем текст уведомления и его связь с заявкой и событием
 func TestNotificationsReturnMessageForTicket(test *testing.T) {
-	handler := Notifications{ListTicketNotifications: func(_ context.Context, ticketID int64) ([]models.Notification, error) {
-		return []models.Notification{{TicketID: ticketID, EventID: 7, Message: "Заявка №42 создана"}}, nil
-	}}
+	handler := NewNotifications(projectionServiceStub{})
 	response, err := handler.GetNotifications(test.Context(), &pb.EventsRequest{TicketId: 42})
 	if err != nil || len(response.GetNotifications()) != 1 {
 		test.Fatalf("notifications for ticket 42: %v, %v", response, err)
@@ -40,20 +50,18 @@ func TestNotificationsReturnMessageForTicket(test *testing.T) {
 	}
 }
 
+// при ошибке чтения истории ожидаем код Internal
 func TestGetHistoryReturnsInternalOnStorageFailure(test *testing.T) {
-	handler := History{ListTicketHistory: func(context.Context, int64) ([]models.HistoryEntry, error) {
-		return nil, errors.New("history database offline")
-	}}
+	handler := NewHistory(projectionServiceStub{err: errors.New("history database offline")})
 	_, err := handler.GetHistory(test.Context(), &pb.EventsRequest{TicketId: 42})
 	if status.Code(err) != codes.Internal {
 		test.Fatalf("GetHistory returned %v", err)
 	}
 }
 
+// при ошибке чтения уведомлений ожидаем код Internal
 func TestGetNotificationsReturnsInternalOnStorageFailure(test *testing.T) {
-	handler := Notifications{ListTicketNotifications: func(context.Context, int64) ([]models.Notification, error) {
-		return nil, errors.New("notification database offline")
-	}}
+	handler := NewNotifications(projectionServiceStub{err: errors.New("notification database offline")})
 	_, err := handler.GetNotifications(test.Context(), &pb.EventsRequest{TicketId: 42})
 	if status.Code(err) != codes.Internal {
 		test.Fatalf("GetNotifications returned %v", err)

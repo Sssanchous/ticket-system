@@ -13,8 +13,10 @@ import (
 
 var postgres = squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
 
+// читаем столбцы в том же порядке, в котором заполняем поля заявки
 const ticketColumns = "id, title, description, status, created_at, updated_at"
 
+// методы базы данных, которые нужны хранилищу
 type ticketDB interface {
 	Begin(context.Context) (pgx.Tx, error)
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
@@ -22,10 +24,12 @@ type ticketDB interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// хранилище заявок в PostgreSQL
 type TicketStorage struct {
 	database ticketDB
 }
 
+// при запуске создаём таблицы заявок и очереди событий, если их ещё нет
 func NewTicketStorage(ctx context.Context, database ticketDB) (TicketStorage, error) {
 	_, err := database.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS tickets (
@@ -48,6 +52,7 @@ func NewTicketStorage(ctx context.Context, database ticketDB) (TicketStorage, er
 	return TicketStorage{database: database}, err
 }
 
+// собираем запрос на создание заявки и передаём его в saveTicketAndEvent
 func (storage TicketStorage) CreateTicket(ctx context.Context, title, description string) (models.Ticket, error) {
 	query, args := postgres.Insert("tickets").
 		Columns("title", "description").
@@ -56,6 +61,7 @@ func (storage TicketStorage) CreateTicket(ctx context.Context, title, descriptio
 	return storage.saveTicketAndEvent(ctx, query, args, models.TicketCreated, "")
 }
 
+// получаем все заявки по возрастанию ID
 func (storage TicketStorage) ListTickets(ctx context.Context) ([]models.Ticket, error) {
 	query, args := postgres.Select(ticketColumns).From("tickets").OrderBy("id").MustSql()
 	rows, err := storage.database.Query(ctx, query, args...)
@@ -65,6 +71,7 @@ func (storage TicketStorage) ListTickets(ctx context.Context) ([]models.Ticket, 
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[models.Ticket])
 }
 
+// ищем заявку в PostgreSQL по ID
 func (storage TicketStorage) GetTicket(ctx context.Context, ticketID int64) (models.Ticket, error) {
 	query, args := postgres.Select(ticketColumns).From("tickets").
 		Where(squirrel.Eq{"id": ticketID}).MustSql()
@@ -75,6 +82,7 @@ func (storage TicketStorage) GetTicket(ctx context.Context, ticketID int64) (mod
 	return ticket, err
 }
 
+// меняем статус только если заявка сейчас на нужном этапе
 func (storage TicketStorage) ChangeTicketStatus(ctx context.Context, ticketID int64, status string) (models.Ticket, error) {
 	previousStatus, canChange := models.PreviousTicketStatus(status)
 	if !canChange {
@@ -91,6 +99,7 @@ func (storage TicketStorage) ChangeTicketStatus(ctx context.Context, ticketID in
 	return ticket, err
 }
 
+// отличаем повторную установку того же статуса от запрещённого перехода
 func (storage TicketStorage) checkCurrentStatus(ctx context.Context, ticketID int64, status string) (models.Ticket, error) {
 	ticket, err := storage.GetTicket(ctx, ticketID)
 	if err != nil {
@@ -99,31 +108,37 @@ func (storage TicketStorage) checkCurrentStatus(ctx context.Context, ticketID in
 	if ticket.Status != status {
 		return models.Ticket{}, models.ErrTransition
 	}
-	// Повтор той же команды не создаёт второе событие.
 	return ticket, nil
 }
 
+// сохраняем заявку и событие в одной транзакции
 func (storage TicketStorage) saveTicketAndEvent(ctx context.Context, ticketQuery string, ticketArgs []any, eventType, oldStatus string) (models.Ticket, error) {
 	transaction, err := storage.database.Begin(ctx)
 	if err != nil {
 		return models.Ticket{}, err
 	}
+	// если выйдем до Commit, отменим все изменения
 	defer transaction.Rollback(ctx)
 
+	// выполняем INSERT или UPDATE и читаем заявку, которую вернул PostgreSQL
 	ticket, err := scanTicket(transaction.QueryRow(ctx, ticketQuery, ticketArgs...))
 	if err != nil {
 		return models.Ticket{}, err
 	}
-	// Если запись события не удалась, откатываем и изменение заявки.
+
+	// добавляем событие в очередь для отправки в Kafka
 	eventQuery, eventArgs := postgres.Insert("ticket_outbox").
 		Columns("ticket_id", "event_type", "old_status", "new_status", "created_at").
 		Values(ticket.ID, eventType, oldStatus, ticket.Status, ticket.UpdatedAt).MustSql()
 	if _, err := transaction.Exec(ctx, eventQuery, eventArgs...); err != nil {
 		return models.Ticket{}, err
 	}
+
+	// фиксируем обе записи вместе
 	return ticket, transaction.Commit(ctx)
 }
 
+// переносим данные из строки PostgreSQL в поля заявки
 func scanTicket(row pgx.Row) (models.Ticket, error) {
 	var ticket models.Ticket
 	err := row.Scan(&ticket.ID, &ticket.Title, &ticket.Description, &ticket.Status, &ticket.CreatedAt, &ticket.UpdatedAt)

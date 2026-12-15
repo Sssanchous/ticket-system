@@ -13,7 +13,13 @@ import (
 	"ticket-system/internal/models"
 )
 
-func ConsumeTickets(ctx context.Context, broker, group string, saveEvent func(context.Context, models.TicketEvent) error) {
+type messageReader interface {
+	FetchMessage(context.Context) (kafka.Message, error)
+	CommitMessages(context.Context, ...kafka.Message) error
+}
+
+// настраиваем чтение событий из Kafka для группы history или notification
+func ConsumeTickets(ctx context.Context, broker, group string, handleEvent func(context.Context, models.TicketEvent) error) {
 	readerConfig := kafka.ReaderConfig{
 		Brokers:     []string{broker},
 		GroupID:     group,
@@ -21,12 +27,15 @@ func ConsumeTickets(ctx context.Context, broker, group string, saveEvent func(co
 		StartOffset: kafka.FirstOffset,
 		MaxWait:     time.Second,
 	}
+
+	// после сбоя через секунду возобновляем чтение с последней подтверждённой позиции
 	for ctx.Err() == nil {
-		err := readTicketEvents(ctx, readerConfig, saveEvent)
+		reader := kafka.NewReader(readerConfig)
+		err := readTicketEvents(ctx, reader, group, handleEvent)
+		_ = reader.Close()
 		if ctx.Err() != nil {
 			return
 		}
-		// После сбоя группа продолжит с последней подтверждённой позиции.
 		slog.Warn("retry ticket consumer", "group", group, "error", err)
 		select {
 		case <-ctx.Done():
@@ -36,27 +45,30 @@ func ConsumeTickets(ctx context.Context, broker, group string, saveEvent func(co
 	}
 }
 
-func readTicketEvents(ctx context.Context, readerConfig kafka.ReaderConfig, saveEvent func(context.Context, models.TicketEvent) error) error {
-	reader := kafka.NewReader(readerConfig)
-	defer reader.Close()
-
+// читаем сообщения по одному и передаём события сервису истории или уведомлений
+func readTicketEvents(ctx context.Context, reader messageReader, group string, handleEvent func(context.Context, models.TicketEvent) error) error {
 	for {
 		message, err := reader.FetchMessage(ctx)
 		if err != nil {
 			return err
 		}
+
+		// некорректное сообщение пропускаем, а при ошибке сохранения выходим без подтверждения
 		event, err := decodeTicketEvent(message.Value)
 		if err != nil {
-			slog.Warn("skip invalid ticket event", "group", readerConfig.GroupID, "offset", message.Offset, "error", err)
-		} else if err := saveEvent(ctx, event); err != nil {
+			slog.Warn("skip invalid ticket event", "group", group, "offset", message.Offset, "error", err)
+		} else if err := handleEvent(ctx, event); err != nil {
 			return fmt.Errorf("save ticket event %d: %w", event.ID, err)
 		}
+
+		// сообщаем Kafka, с какой позиции группе продолжать чтение
 		if err := reader.CommitMessages(ctx, message); err != nil {
 			return err
 		}
 	}
 }
 
+// преобразуем JSON в TicketEvent и проверяем обязательные поля
 func decodeTicketEvent(payload []byte) (models.TicketEvent, error) {
 	var event models.TicketEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
@@ -65,6 +77,8 @@ func decodeTicketEvent(payload []byte) (models.TicketEvent, error) {
 	if event.ID <= 0 || event.TicketID <= 0 || event.CreatedAt.IsZero() || event.NewStatus == "" {
 		return event, errors.New("incomplete ticket event")
 	}
+
+	// принимаем только события создания заявки и смены статуса
 	switch event.Type {
 	case models.TicketCreated, models.TicketStatusChanged:
 		return event, nil

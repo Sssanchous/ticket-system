@@ -13,7 +13,8 @@ import (
 	"ticket-system/internal/models"
 )
 
-func serveProjection(ctx context.Context, server *grpc.Server, settings config.TicketConfig, saveEvent func(context.Context, models.TicketEvent) error) error {
+// запускаем Kafka-консюмер и gRPC-сервер выбранного сервиса
+func serveProjection(ctx context.Context, server *grpc.Server, settings config.TicketConfig, handleEvent func(context.Context, models.TicketEvent) error) error {
 	listener, err := net.Listen("tcp", settings.ListenAddress)
 	if err != nil {
 		return err
@@ -21,7 +22,7 @@ func serveProjection(ctx context.Context, server *grpc.Server, settings config.T
 	defer listener.Close()
 
 	stopConsumer := startWorker(ctx, func(ctx context.Context) {
-		consumer.ConsumeTickets(ctx, settings.KafkaBroker, settings.Role, saveEvent)
+		consumer.ConsumeTickets(ctx, settings.KafkaBroker, settings.Role, handleEvent)
 	})
 	defer stopConsumer()
 	stopServerOnCancel := context.AfterFunc(ctx, server.Stop)

@@ -2,18 +2,18 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"google.golang.org/grpc"
 
 	"ticket-system/config"
-	ticketapi "ticket-system/internal/api/ticket_api"
-	pb "ticket-system/internal/pb/ticket_api"
 	"ticket-system/internal/storage/pgstorage"
 )
 
+// подключаем базу и запускаем микросервис, выбранный через APP_SERVICE
 func RunTicketApp(ctx context.Context, settings config.TicketConfig) error {
+	// создаём пул подключений к PostgreSQL
 	database, err := pgxpool.NewWithConfig(ctx, settings.Database)
 	if err != nil {
 		return err
@@ -28,23 +28,23 @@ func RunTicketApp(ctx context.Context, settings config.TicketConfig) error {
 		if err != nil {
 			return err
 		}
-		server := grpc.NewServer()
-		pb.RegisterHistoryServiceServer(server, ticketapi.History{ListTicketHistory: historyStorage.ListTicketHistory})
-		return serveProjection(ctx, server, settings, historyStorage.SaveHistoryEvent)
+		service, server := initHistoryService(historyStorage)
+		return serveProjection(ctx, server, settings, service.HandleTicketEvent)
 	case "notification":
 		notificationStorage, err := pgstorage.NewNotificationStorage(setup, database)
 		if err != nil {
 			return err
 		}
-		server := grpc.NewServer()
-		pb.RegisterNotificationServiceServer(server, ticketapi.Notifications{ListTicketNotifications: notificationStorage.ListTicketNotifications})
-		return serveProjection(ctx, server, settings, notificationStorage.SaveNotification)
-	default: // Конфигурация уже проверена в main. Оставшаяся роль — ticket.
+		service, server := initNotificationService(notificationStorage)
+		return serveProjection(ctx, server, settings, service.HandleTicketEvent)
+	case "ticket":
 		ticketStorage, err := pgstorage.NewTicketStorage(setup, database)
 		if err != nil {
 			return err
 		}
 		return serveTickets(ctx, settings, ticketStorage)
+	default:
+		return fmt.Errorf("unknown APP_SERVICE %q", settings.Role)
 	}
 }
 

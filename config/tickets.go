@@ -22,6 +22,7 @@ type TicketConfig struct {
 	ListenAddress       string
 }
 
+// читаем переменные окружения и проверяем настройки выбранного сервиса
 func LoadAndValidate() (TicketConfig, error) {
 	role := os.Getenv("APP_SERVICE")
 	requiredAddresses := []string{"LISTEN_ADDR", "KAFKA_BROKER"}
@@ -33,6 +34,7 @@ func LoadAndValidate() (TicketConfig, error) {
 	default:
 		return TicketConfig{}, fmt.Errorf("unknown APP_SERVICE %q", role)
 	}
+	// проверяем адреса, которые нужны этой роли
 	addresses := make(map[string]string)
 	for _, name := range requiredAddresses {
 		address := os.Getenv(name)
@@ -56,6 +58,7 @@ func LoadAndValidate() (TicketConfig, error) {
 	}, nil
 }
 
+// Проверяем строку подключения к PostgreSQL
 func parseDatabaseURL(address string) (*pgxpool.Config, error) {
 	databaseURL, err := url.Parse(address)
 	if err != nil || (databaseURL.Scheme != "postgres" && databaseURL.Scheme != "postgresql") || databaseURL.Hostname() == "" {
@@ -63,12 +66,12 @@ func parseDatabaseURL(address string) (*pgxpool.Config, error) {
 	}
 	database, err := pgxpool.ParseConfig(address)
 	if err != nil {
-		// В ошибке драйвера может оказаться строка подключения с паролем.
 		return nil, errors.New("DATABASE_URL contains invalid PostgreSQL connection settings")
 	}
 	return database, nil
 }
 
+// формат адреса и номер порта
 func validateAddress(name, address string) error {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || strings.ContainsAny(host, " \t\r\n") || (host == "" && name != "LISTEN_ADDR") {

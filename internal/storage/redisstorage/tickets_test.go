@@ -11,6 +11,7 @@ import (
 	"ticket-system/internal/models"
 )
 
+// если ключа нет, ожидаем пустой результат без ошибки
 func TestGetCachedTicketReturnsMissForAbsentKey(test *testing.T) {
 	cache := testTicketCache(test, &redisReply{})
 	_, found, err := cache.GetCachedTicket(test.Context(), 42)
@@ -19,6 +20,7 @@ func TestGetCachedTicketReturnsMissForAbsentKey(test *testing.T) {
 	}
 }
 
+// проверяем ключ команды GET и данные заявки из JSON
 func TestGetCachedTicketReadsRequestedID(test *testing.T) {
 	connection := &redisReply{reply: []byte(`{"id":42,"status":"closed"}`)}
 	cache := testTicketCache(test, connection)
@@ -31,6 +33,7 @@ func TestGetCachedTicketReadsRequestedID(test *testing.T) {
 	}
 }
 
+// отклоняем повреждённый JSON и заявку с чужим ID
 func TestGetCachedTicketRejectsCorruptValue(test *testing.T) {
 	for _, value := range []string{"not JSON", `{"id":123}`} {
 		cache := testTicketCache(test, &redisReply{reply: []byte(value)})
@@ -41,6 +44,7 @@ func TestGetCachedTicketRejectsCorruptValue(test *testing.T) {
 	}
 }
 
+// проверяем, что при сбое команды GET получаем ошибку Redis
 func TestGetCachedTicketReportsRedisError(test *testing.T) {
 	redisErr := errors.New("GET failed")
 	cache := testTicketCache(test, &redisReply{err: redisErr})
@@ -50,6 +54,7 @@ func TestGetCachedTicketReportsRedisError(test *testing.T) {
 	}
 }
 
+// проверяем, что команда SET сохраняет заявку на 60 секунд по нужному ключу
 func TestCacheTicketWritesJSONWithExpiration(test *testing.T) {
 	connection := &redisReply{reply: "OK"}
 	cache := testTicketCache(test, connection)
@@ -61,12 +66,14 @@ func TestCacheTicketWritesJSONWithExpiration(test *testing.T) {
 	if connection.command != "SET" || len(args) != 4 || args[0] != "tickets:42" || args[2] != "EX" || args[3] != 60 {
 		test.Fatalf("Redis command = %s %v", connection.command, args)
 	}
+	// читаем JSON из команды SET и сравниваем с исходной заявкой
 	var savedTicket models.Ticket
 	if err := json.Unmarshal(args[1].([]byte), &savedTicket); err != nil || savedTicket != ticket {
 		test.Fatalf("saved ticket = %+v, error = %v", savedTicket, err)
 	}
 }
 
+// проверяем, что при сбое команды SET получаем ошибку Redis
 func TestCacheTicketReportsRedisError(test *testing.T) {
 	redisErr := errors.New("SET failed")
 	cache := testTicketCache(test, &redisReply{err: redisErr})
@@ -75,6 +82,7 @@ func TestCacheTicketReportsRedisError(test *testing.T) {
 	}
 }
 
+// подставляем тестовое соединение в пул и закрываем пул после теста
 func testTicketCache(test *testing.T, connection *redisReply) TicketCache {
 	test.Helper()
 	cache := NewTicketCache("redis:6379")
@@ -83,6 +91,7 @@ func testTicketCache(test *testing.T, connection *redisReply) TicketCache {
 	return cache
 }
 
+// запоминаем команду и аргументы, а в ответ возвращаем заданные данные или ошибку
 type redisReply struct {
 	redis.Conn
 	reply   any
@@ -99,6 +108,7 @@ func (connection *redisReply) Do(command string, args ...any) (any, error) {
 }
 
 func (connection *redisReply) DoContext(_ context.Context, command string, args ...any) (any, error) {
+	// пропускаем пустую команду при возврате соединения в пул
 	if command == "" {
 		return nil, nil
 	}

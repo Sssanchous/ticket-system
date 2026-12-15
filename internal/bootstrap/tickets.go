@@ -23,7 +23,9 @@ import (
 	"ticket-system/internal/storage/redisstorage"
 )
 
+// подготовка + запуск сервиса заявок
 func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStorage pgstorage.TicketStorage) error {
+	// настраиваем связь с сервисами истории и уведомлений через gRPC
 	transport := grpc.WithTransportCredentials(insecure.NewCredentials())
 	historyConnection, err := grpc.NewClient(settings.HistoryAddress, transport)
 	if err != nil {
@@ -36,9 +38,12 @@ func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStora
 	}
 	defer notificationConnection.Close()
 
+	// передаём сервису заявок хранилище PostgreSQL и кеш Redis
 	ticketCache := redisstorage.NewTicketCache(settings.RedisAddress)
 	defer ticketCache.Close()
 	ticketService := ticketservice.New(ticketStorage, ticketCache)
+
+	// даём обработчику доступ к заявкам, истории и уведомлениям
 	ticketHandler := ticketapi.NewTickets(
 		ticketService,
 		pb.NewHistoryServiceClient(historyConnection),
@@ -49,10 +54,13 @@ func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStora
 		return err
 	}
 
+	// в фоне отправляем события из таблицы ticket_outbox в Kafka
 	stopProducer := startWorker(ctx, func(ctx context.Context) {
 		producer.PublishTickets(ctx, settings.KafkaBroker, ticketStorage)
 	})
 	defer stopProducer()
+
+	// задаём адрес сервера и ограничения по времени для HTTP-запросов
 	server := http.Server{
 		Addr:              settings.ListenAddress,
 		Handler:           router,
@@ -60,13 +68,18 @@ func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStora
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
 	}
+
+	// запускаем HTTP-сервер в отдельной горутине
 	serverResult := make(chan error, 1)
 	go func() { serverResult <- server.ListenAndServe() }()
 	slog.Info("starting ticket REST API", "address", settings.ListenAddress)
+
+	// ждём ошибки сервера или сигнала остановки приложения
 	select {
 	case err := <-serverResult:
 		return err
 	case <-ctx.Done():
+		// даём серверу до 5 секунд на завершение текущих запросов
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {
@@ -77,7 +90,9 @@ func serveTickets(ctx context.Context, settings config.TicketConfig, ticketStora
 	}
 }
 
+// настраиваем маршруты для Swagger и запросов к заявкам
 func ticketRouter(ctx context.Context, ticketHandler pb.TicketServiceServer) (http.Handler, error) {
+	// отдаём браузеру страницу Swagger и описание API
 	router := chi.NewRouter()
 	router.Get("/swagger.json", func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
@@ -85,9 +100,12 @@ func ticketRouter(ctx context.Context, ticketHandler pb.TicketServiceServer) (ht
 	})
 	router.Get("/docs/*", httpSwagger.Handler(httpSwagger.URL("/swagger.json")))
 
+	// сохраняем имена полей из proto и включаем в JSON даже пустые поля
 	gateway := runtime.NewServeMux(runtime.WithMarshalerOption(runtime.MIMEWildcard, &runtime.JSONPb{
 		MarshalOptions: protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true},
 	}))
+
+	// передаём HTTP-запросы прямо обработчику заявок внутри этого сервиса
 	if err := pb.RegisterTicketServiceHandlerServer(ctx, gateway, ticketHandler); err != nil {
 		return nil, err
 	}

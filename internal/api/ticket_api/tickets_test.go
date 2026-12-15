@@ -13,12 +13,14 @@ import (
 	"ticket-system/internal/services/ticketservice"
 )
 
+// проверяем, что запрещённый переход даёт код Aborted
 func TestForbiddenStatusTransitionReturnsConflict(test *testing.T) {
 	if code := status.Code(ticketError(models.ErrTransition)); code != codes.Aborted {
 		test.Fatalf("forbidden status transition returned %v", code)
 	}
 }
 
+// проверяем, что обработчик отклоняет запрос без нового статуса
 func TestChangeStatusRejectsMissingChange(test *testing.T) {
 	handler := Tickets{}
 	_, err := handler.ChangeStatus(test.Context(), &pb.ChangeStatusRequest{Id: 42})
@@ -27,6 +29,7 @@ func TestChangeStatusRejectsMissingChange(test *testing.T) {
 	}
 }
 
+// при сбое Redis возвращаем код Unavailable и скрываем детали подключения
 func TestTicketErrorReportsUnavailableCache(test *testing.T) {
 	err := errors.Join(ticketservice.ErrCache, errors.New("connection refused"))
 	response := status.Convert(ticketError(err))
@@ -35,6 +38,7 @@ func TestTicketErrorReportsUnavailableCache(test *testing.T) {
 	}
 }
 
+// если время запроса истекло при работе с кешем, ожидаем код DeadlineExceeded
 func TestTicketErrorPreservesRequestDeadline(test *testing.T) {
 	err := errors.Join(ticketservice.ErrCache, context.DeadlineExceeded)
 	if code := status.Code(ticketError(err)); code != codes.DeadlineExceeded {

@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// проверяем, что сервису истории не нужны адреса Redis и других сервисов
 func TestHistoryNeedsOnlyPostgresAndKafka(test *testing.T) {
 	test.Setenv("APP_SERVICE", "history")
 	test.Setenv("DATABASE_URL", "postgres://admin@postgres:5432/history_db")
@@ -23,6 +24,7 @@ func TestHistoryNeedsOnlyPostgresAndKafka(test *testing.T) {
 	}
 }
 
+// проверяем, что сервис заявок требует адрес сервиса уведомлений
 func TestTicketNeedsNotificationAddress(test *testing.T) {
 	test.Setenv("APP_SERVICE", "ticket")
 	test.Setenv("DATABASE_URL", "postgres://admin@postgres:5432/tickets_db")

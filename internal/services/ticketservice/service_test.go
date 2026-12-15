@@ -9,6 +9,7 @@ import (
 	"ticket-system/internal/models"
 )
 
+// отклоняем пустой или слишком длинный заголовок
 func TestCreateTicketRejectsInvalidTitle(test *testing.T) {
 	service := Service{}
 	for _, title := range []string{" \t", strings.Repeat("я", 201)} {
@@ -19,6 +20,7 @@ func TestCreateTicketRejectsInvalidTitle(test *testing.T) {
 	}
 }
 
+// проверяем, что после удаления пробелов по краям допустимы все 200 символов
 func TestCreateTicketTrimsTitleAndDescription(test *testing.T) {
 	service := New(ticketStorageStub{}, nil)
 	title := strings.Repeat("я", 200)
@@ -31,6 +33,7 @@ func TestCreateTicketTrimsTitleAndDescription(test *testing.T) {
 	}
 }
 
+// проверяем, что нельзя запросить заявку с нулевым ID
 func TestGetTicketRejectsInvalidID(test *testing.T) {
 	_, err := (Service{}).GetTicket(test.Context(), 0)
 	if !errors.Is(err, ErrInvalidID) {
@@ -38,6 +41,7 @@ func TestGetTicketRejectsInvalidID(test *testing.T) {
 	}
 }
 
+// ожидаем ошибку поиска, если заявки нет ни в кеше, ни в хранилище
 func TestGetTicketReportsMissingTicket(test *testing.T) {
 	service := New(ticketStorageStub{}, ticketCacheStub{})
 	_, err := service.GetTicket(test.Context(), 42)
@@ -46,6 +50,7 @@ func TestGetTicketReportsMissingTicket(test *testing.T) {
 	}
 }
 
+// проверяем, что сервис возвращает закрытую заявку из кеша
 func TestGetTicketReadsClosedTicketFromCache(test *testing.T) {
 	closedTicket := models.Ticket{ID: 42, Status: models.StatusClosed}
 	cache := ticketCacheStub{tickets: map[int64]models.Ticket{42: closedTicket}}
@@ -57,6 +62,7 @@ func TestGetTicketReadsClosedTicketFromCache(test *testing.T) {
 	}
 }
 
+// проверяем, что закрытая заявка из хранилища попадает в пустой кеш
 func TestGetTicketCachesClosedTicketOnMiss(test *testing.T) {
 	closedTicket := models.Ticket{ID: 42, Status: models.StatusClosed}
 	cache := ticketCacheStub{tickets: make(map[int64]models.Ticket)}
@@ -70,9 +76,10 @@ func TestGetTicketCachesClosedTicketOnMiss(test *testing.T) {
 	}
 }
 
+// проверяем, что сервис читает активную заявку из хранилища и не кеширует её
 func TestGetTicketReadsActiveTicketFromStorage(test *testing.T) {
 	activeTicket := models.Ticket{ID: 42, Status: models.StatusInProgress}
-	// В Redis могла остаться запись предыдущей версии приложения.
+	// оставляем в кеше устаревший статус, чтобы отличить его от ответа хранилища
 	cache := ticketCacheStub{tickets: map[int64]models.Ticket{42: {ID: 42, Status: models.StatusNew}}}
 	service := New(ticketStorageStub{ticket: activeTicket}, cache)
 
@@ -85,6 +92,7 @@ func TestGetTicketReadsActiveTicketFromStorage(test *testing.T) {
 	}
 }
 
+// проверяем, что сервис сообщает об ошибке чтения из Redis
 func TestGetTicketReportsCacheReadError(test *testing.T) {
 	service := New(ticketStorageStub{}, ticketCacheStub{readErr: errors.New("Redis unavailable")})
 	_, err := service.GetTicket(test.Context(), 42)
@@ -93,6 +101,7 @@ func TestGetTicketReportsCacheReadError(test *testing.T) {
 	}
 }
 
+// проверяем, что сервис сообщает об ошибке записи закрытой заявки в Redis
 func TestGetTicketReportsCacheWriteError(test *testing.T) {
 	closedTicket := models.Ticket{ID: 42, Status: models.StatusClosed}
 	service := New(ticketStorageStub{ticket: closedTicket}, ticketCacheStub{writeErr: errors.New("Redis unavailable")})
@@ -102,6 +111,7 @@ func TestGetTicketReportsCacheWriteError(test *testing.T) {
 	}
 }
 
+// отклоняем смену статуса для отрицательного ID
 func TestChangeTicketStatusRejectsInvalidID(test *testing.T) {
 	_, err := (Service{}).ChangeTicketStatus(test.Context(), -1, models.StatusClosed)
 	if !errors.Is(err, ErrInvalidID) {
@@ -109,6 +119,7 @@ func TestChangeTicketStatusRejectsInvalidID(test *testing.T) {
 	}
 }
 
+// отклоняем неизвестное название статуса
 func TestChangeTicketStatusRejectsUnknownStatus(test *testing.T) {
 	_, err := (Service{}).ChangeTicketStatus(test.Context(), 42, "unknown")
 	if !errors.Is(err, ErrInvalidStatus) {
@@ -116,6 +127,7 @@ func TestChangeTicketStatusRejectsUnknownStatus(test *testing.T) {
 	}
 }
 
+// подменяем PostgreSQL и задаём заявку, которую вернёт хранилище
 type ticketStorageStub struct {
 	ticket models.Ticket
 }
@@ -139,6 +151,7 @@ func (ticketStorageStub) ChangeTicketStatus(_ context.Context, ticketID int64, s
 	return models.Ticket{ID: ticketID, Status: status}, nil
 }
 
+// храним заявки в памяти и при необходимости имитируем ошибки чтения и записи
 type ticketCacheStub struct {
 	tickets  map[int64]models.Ticket
 	readErr  error
