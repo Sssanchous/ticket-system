@@ -38,6 +38,30 @@ func TestHistoryFromStatusChange(t *testing.T) {
 	}
 }
 
+func TestHistoryRejectsInvalidEventsBeforeSaving(t *testing.T) {
+	cases := []struct {
+		name  string
+		event models.TicketEvent
+	}{
+		{"event id", models.TicketEvent{TicketID: 42, Type: models.TicketCreated, NewStatus: models.StatusNew}},
+		{"ticket id", models.TicketEvent{ID: 7, TicketID: -1, Type: models.TicketCreated, NewStatus: models.StatusNew}},
+		{"event type", models.TicketEvent{ID: 7, TicketID: 42, Type: "unknown", NewStatus: models.StatusNew}},
+		{"creation with old status", models.TicketEvent{ID: 7, TicketID: 42, Type: models.TicketCreated, OldStatus: models.StatusNew, NewStatus: models.StatusNew}},
+		{"creation with wrong status", models.TicketEvent{ID: 7, TicketID: 42, Type: models.TicketCreated, NewStatus: models.StatusClosed}},
+		{"unknown status", models.TicketEvent{ID: 7, TicketID: 42, Type: models.TicketStatusChanged, OldStatus: models.StatusNew, NewStatus: "unknown"}},
+		{"skipped status", models.TicketEvent{ID: 7, TicketID: 42, Type: models.TicketStatusChanged, OldStatus: models.StatusNew, NewStatus: models.StatusClosed}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := &historyStub{}
+			err := New(storage).HandleTicketEvent(t.Context(), tc.event)
+			if !errors.Is(err, models.ErrInvalidEvent) || storage.entry != (models.HistoryEntry{}) {
+				t.Fatalf("invalid event: saved %+v, error %v", storage.entry, err)
+			}
+		})
+	}
+}
+
 // ошибка записи должна дойти до консюмера, ошибка чтения — до API
 func TestHistoryReturnsStorageErrors(t *testing.T) {
 	failure := errors.New("history unavailable")

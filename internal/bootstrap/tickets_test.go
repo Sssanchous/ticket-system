@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +22,40 @@ import (
 	pb "ticket-system/internal/pb/ticket_api"
 	"ticket-system/internal/services/ticketservice"
 )
+
+// Страница Swagger должна открываться и показывать все шесть HTTP-методов из proto.
+func TestSwaggerRoutes(t *testing.T) {
+	router, err := ticketRouter(t.Context(), ticketapi.Tickets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := httptest.NewRecorder()
+	router.ServeHTTP(page, httptest.NewRequest("GET", "/docs/index.html", nil))
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "/swagger.json") {
+		t.Fatalf("Swagger UI missing its specification, HTTP %d", page.Code)
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest("GET", "/swagger.json", nil))
+	var spec struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &spec); err != nil || response.Code != 200 {
+		t.Fatalf("Swagger JSON: HTTP %d, error %v", response.Code, err)
+	}
+	for path, methods := range map[string][]string{
+		"/tickets":                    {"get", "post"},
+		"/tickets/{id}":               {"get"},
+		"/tickets/{id}/status":        {"patch"},
+		"/tickets/{id}/history":       {"get"},
+		"/tickets/{id}/notifications": {"get"},
+	} {
+		for _, method := range methods {
+			if spec.Paths[path][method] == nil {
+				t.Errorf("missing Swagger route %s %s", method, path)
+			}
+		}
+	}
+}
 
 // проверяем, что сервис убрал пробелы по краям заголовка и сохранил описание
 func TestPostTicketReadsTitleAndDescription(test *testing.T) {

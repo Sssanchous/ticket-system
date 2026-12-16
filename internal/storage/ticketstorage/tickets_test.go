@@ -16,6 +16,33 @@ import (
 
 var ticketUpdatedAt = time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC)
 
+// Если заявки нет, возвращаем ErrNotFound и не создаём событие.
+func TestChangeMissingTicketRollsBack(t *testing.T) {
+	database := &testDB{}
+	storage := TicketStorage{database: database}
+	_, err := storage.ChangeTicketStatus(t.Context(), 99, models.StatusInProgress)
+	if !errors.Is(err, models.ErrNotFound) || !database.transaction.rolledBack ||
+		database.transaction.committed || database.transaction.writeSQL != "" {
+		t.Fatalf("missing ticket: error=%v, transaction=%+v", err, database.transaction)
+	}
+}
+
+// Смена статуса на new допустима только при повторном запросе для новой заявки.
+func TestNewStatusCannotReopenClosedTicket(t *testing.T) {
+	database := &testDB{}
+	storage := TicketStorage{database: database}
+	database.status = "new"
+	ticket, err := storage.ChangeTicketStatus(t.Context(), 42, models.StatusNew)
+	if err != nil || ticket.Status != models.StatusNew {
+		t.Fatalf("same status: ticket=%v error=%v", ticket, err)
+	}
+	database.status = "closed"
+	_, err = storage.ChangeTicketStatus(t.Context(), 42, models.StatusNew)
+	if !errors.Is(err, models.ErrTransition) || database.transaction.readSQL != "" {
+		t.Fatalf("reopening ticket: error=%v update=%s", err, database.transaction.readSQL)
+	}
+}
+
 // проверяем, что заявка и событие о создании сохраняются в одной транзакции
 func TestCreateTicketCommitsTicketAndEventTogether(test *testing.T) {
 	database := &testDB{}

@@ -3,18 +3,18 @@ package ticketservice
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
 	"ticket-system/internal/models"
 )
 
-// ошибки проверки данных заявки и работы с кешем
+// ошибки проверки данных заявки
 var (
 	ErrInvalidID     = models.ErrInvalidID
 	ErrInvalidTitle  = errors.New("title must contain 1 to 200 characters")
 	ErrInvalidStatus = errors.New("status must be new, in_progress or closed")
-	ErrCache         = errors.New("ticket cache unavailable")
 )
 
 // что должно уметь хранилище заявок
@@ -61,12 +61,15 @@ func (service Service) GetTicket(ctx context.Context, ticketID int64) (models.Ti
 	if ticketID <= 0 {
 		return models.Ticket{}, ErrInvalidID
 	}
-	cachedTicket, found, err := service.cache.GetCachedTicket(ctx, ticketID)
-	if err != nil {
-		return models.Ticket{}, errors.Join(ErrCache, err)
-	}
-	if found && cachedTicket.Status == models.StatusClosed {
-		return cachedTicket, nil
+	cacheAvailable := service.cache != nil
+	if cacheAvailable {
+		cachedTicket, found, err := service.cache.GetCachedTicket(ctx, ticketID)
+		if err != nil {
+			slog.WarnContext(ctx, "read ticket cache", "ticket_id", ticketID, "error", err)
+			cacheAvailable = false
+		} else if found && cachedTicket.Status == models.StatusClosed {
+			return cachedTicket, nil
+		}
 	}
 
 	// если в кеше нет закрытой заявки, читаем её из PostgreSQL
@@ -75,12 +78,11 @@ func (service Service) GetTicket(ctx context.Context, ticketID int64) (models.Ti
 		return models.Ticket{}, err
 	}
 
-	// кешируем только закрытые заявки
-	if ticket.Status != models.StatusClosed {
-		return ticket, nil
-	}
-	if err := service.cache.CacheTicket(ctx, ticket); err != nil {
-		return models.Ticket{}, errors.Join(ErrCache, err)
+	// кешируем закрытую заявку, если Redis ответил на чтение
+	if cacheAvailable && ticket.Status == models.StatusClosed {
+		if err := service.cache.CacheTicket(ctx, ticket); err != nil {
+			slog.WarnContext(ctx, "write ticket cache", "ticket_id", ticketID, "error", err)
+		}
 	}
 	return ticket, nil
 }

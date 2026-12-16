@@ -55,10 +55,14 @@ func readTicketEvents(ctx context.Context, reader messageReader, group string, h
 
 		// некорректное сообщение пропускаем, а при ошибке сохранения выходим без подтверждения
 		event, err := decodeTicketEvent(message.Value)
+		if err == nil {
+			err = handleEvent(ctx, event)
+			if err != nil && !errors.Is(err, models.ErrInvalidEvent) {
+				return fmt.Errorf("save ticket event %d: %w", event.ID, err)
+			}
+		}
 		if err != nil {
 			slog.Warn("skip invalid ticket event", "group", group, "offset", message.Offset, "error", err)
-		} else if err := handleEvent(ctx, event); err != nil {
-			return fmt.Errorf("save ticket event %d: %w", event.ID, err)
 		}
 
 		// сообщаем Kafka, с какой позиции группе продолжать чтение

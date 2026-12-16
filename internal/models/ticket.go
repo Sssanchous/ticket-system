@@ -2,15 +2,15 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"time"
 )
 
 // общие ошибки проверки ID, поиска заявки и смены статуса
 var (
-	ErrInvalidID  = errors.New("ticket id must be positive")
-	ErrNotFound   = errors.New("ticket not found")
-	ErrTransition = errors.New("allowed transitions: new -> in_progress -> closed")
+	ErrInvalidID    = errors.New("ticket id must be positive")
+	ErrNotFound     = errors.New("ticket not found")
+	ErrInvalidEvent = errors.New("invalid ticket event")
+	ErrTransition   = errors.New("allowed transitions: new -> in_progress -> closed")
 )
 
 // статусы заявок, типы событий и название топика Kafka
@@ -54,14 +54,6 @@ type TicketEvent struct {
 	OldStatus string    `json:"old_status"`
 	NewStatus string    `json:"new_status"`
 	CreatedAt time.Time `json:"created_at"`
-}
-
-// составляем текст уведомления по событию
-func (event TicketEvent) NotificationMessage() string {
-	if event.Type == TicketCreated {
-		return fmt.Sprintf("Заявка №%d создана", event.TicketID)
-	}
-	return fmt.Sprintf("Статус заявки №%d изменён с %s на %s", event.TicketID, event.OldStatus, event.NewStatus)
 }
 
 // одна запись в истории заявки

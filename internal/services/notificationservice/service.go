@@ -2,6 +2,7 @@ package notificationservice
 
 import (
 	"context"
+	"fmt"
 
 	"ticket-system/internal/models"
 )
@@ -33,8 +34,15 @@ func (service Service) HandleTicketEvent(ctx context.Context, event models.Ticke
 	notification := models.Notification{
 		EventID:   event.ID,
 		TicketID:  event.TicketID,
-		Message:   event.NotificationMessage(),
+		Message:   notificationMessage(event),
 		CreatedAt: event.CreatedAt,
 	}
 	return service.storage.SaveNotification(ctx, notification)
+}
+
+func notificationMessage(event models.TicketEvent) string {
+	if event.Type == models.TicketCreated {
+		return fmt.Sprintf("Заявка №%d создана", event.TicketID)
+	}
+	return fmt.Sprintf("Статус заявки №%d изменён с %s на %s", event.TicketID, event.OldStatus, event.NewStatus)
 }

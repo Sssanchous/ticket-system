@@ -24,9 +24,6 @@ func Error(err error) error {
 		return status.Error(codes.Aborted, models.ErrTransition.Error())
 	case errors.Is(err, models.ErrNotFound):
 		return status.Error(codes.NotFound, models.ErrNotFound.Error())
-	case errors.Is(err, ticketservice.ErrCache):
-		slog.Warn("ticket cache", "error", err)
-		return status.Error(codes.Unavailable, ticketservice.ErrCache.Error())
 	default:
 		slog.Error("ticket storage", "error", err)
 		return status.Error(codes.Internal, "storage operation failed")

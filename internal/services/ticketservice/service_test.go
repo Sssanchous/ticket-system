@@ -92,22 +92,32 @@ func TestGetTicketReadsActiveTicketFromStorage(test *testing.T) {
 	}
 }
 
-// проверяем, что сервис сообщает об ошибке чтения из Redis
-func TestGetTicketReportsCacheReadError(test *testing.T) {
-	service := New(ticketStorageStub{}, ticketCacheStub{readErr: errors.New("Redis unavailable")})
-	_, err := service.GetTicket(test.Context(), 42)
-	if !errors.Is(err, ErrCache) {
-		test.Fatalf("GetTicket returned %v", err)
+func TestGetTicketReturnsStoredTicketWhenCacheFails(t *testing.T) {
+	closedTicket := models.Ticket{ID: 42, Status: models.StatusClosed}
+	failure := errors.New("Redis unavailable")
+	cases := []struct {
+		name  string
+		cache TicketCache
+	}{
+		{"read failure", ticketCacheStub{readErr: failure}},
+		{"write failure", ticketCacheStub{writeErr: failure}},
+		{"no cache", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := New(ticketStorageStub{ticket: closedTicket}, tc.cache)
+			ticket, err := service.GetTicket(t.Context(), 42)
+			if err != nil || ticket != closedTicket {
+				t.Fatalf("GetTicket returned %+v, %v", ticket, err)
+			}
+		})
 	}
 }
 
-// проверяем, что сервис сообщает об ошибке записи закрытой заявки в Redis
-func TestGetTicketReportsCacheWriteError(test *testing.T) {
-	closedTicket := models.Ticket{ID: 42, Status: models.StatusClosed}
-	service := New(ticketStorageStub{ticket: closedTicket}, ticketCacheStub{writeErr: errors.New("Redis unavailable")})
-	_, err := service.GetTicket(test.Context(), 42)
-	if !errors.Is(err, ErrCache) {
-		test.Fatalf("GetTicket returned %v", err)
+func TestGetTicketReturnsStorageErrorWhenCacheFails(t *testing.T) {
+	service := New(ticketStorageStub{}, ticketCacheStub{readErr: errors.New("Redis unavailable")})
+	if _, err := service.GetTicket(t.Context(), 42); !errors.Is(err, models.ErrNotFound) {
+		t.Fatalf("GetTicket returned %v", err)
 	}
 }
 

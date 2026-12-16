@@ -3,21 +3,34 @@ set -eu
 cd "$(dirname "$0")/.."
 
 export LC_ALL=C
-profile="${1:-coverage.out}"
+reports_dir=$(mktemp -d)
+trap 'rm -rf "$reports_dir"' EXIT
+profile="${1:-$reports_dir/coverage.out}"
 minimum=50
 
-packages=$(go list ./...)
-# Учитываем cmd, config и Kafka. Исключаем только internal/pb с protobuf и Swagger.
-tested_packages=$(printf '%s\n' "$packages" | awk '!/\/internal\/pb\//')
-go test -count=1 -cover -coverprofile="$profile" $tested_packages
-report=$(go tool cover -func="$profile")
-coverage=$(printf '%s\n' "$report" | awk '
-  /^total:/ { sub(/%$/, "", $NF); print $NF; found = 1 }
-  END { if (!found) exit 1 }
-')
+# запускаем все тесты один раз
+go test -count=1 -coverprofile="$profile" ./...
 
-printf '\nStatement coverage (excluding internal/pb): %s%%\n' "$coverage"
-if ! awk -v coverage="$coverage" -v minimum="$minimum" 'BEGIN { exit !(coverage >= minimum) }'; then
-  printf 'Coverage is below the required minimum.\n' >&2
+# второй отчёт без пакетов protobuf и Swagger
+app_profile="$reports_dir/app.out"
+awk '!/^ticket-system\/internal\/pb\//' "$profile" > "$app_profile"
+
+check_coverage() {
+  report=$(go tool cover -func="$1")
+  coverage=$(printf '%s\n' "$report" | awk '
+    /^total:/ { sub(/%$/, "", $NF); print $NF; found = 1 }
+    END { if (!found) exit 1 }
+  ')
+  printf '%s: %s%%\n' "$2" "$coverage"
+  if ! awk -v coverage="$coverage" -v minimum="$minimum" 'BEGIN { exit !(coverage >= minimum) }'; then
+    failed=1
+  fi
+}
+
+failed=0
+check_coverage "$profile" "Statement coverage (all packages)"
+check_coverage "$app_profile" "Statement coverage (excluding internal/pb)"
+if [ "$failed" -ne 0 ]; then
+  printf 'Coverage is below the required minimum of %s%%.\n' "$minimum" >&2
   exit 1
 fi
