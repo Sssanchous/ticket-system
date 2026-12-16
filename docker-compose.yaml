@@ -43,6 +43,7 @@ services:
   kafka:
     image: apache/kafka:4.1.1
     container_name: kafka
+    restart: unless-stopped
     environment:
       - CLUSTER_ID=5L6g3nShT-eMCtK--X86sw  # Фиксированный кластер ID
       - KAFKA_NODE_ID=1
