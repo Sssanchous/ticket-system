@@ -8,12 +8,14 @@ trap 'rm -rf "$reports_dir"' EXIT
 profile="${1:-$reports_dir/coverage.out}"
 minimum=50
 
-# запускаем все тесты один раз
-go test -count=1 -coverprofile="$profile" ./...
+# учитываем вызовы между пакетами внутри каждого сервиса
+for service in ticket history notification; do
+  GOWORK=off go -C "$service" test -count=1 -coverpkg=./... -coverprofile="$reports_dir/$service.out" ./...
+done
+awk 'FNR > 1 || NR == 1' "$reports_dir"/*.out > "$profile"
 
-# второй отчёт без пакетов protobuf и Swagger
 app_profile="$reports_dir/app.out"
-awk '!/^ticket-system\/internal\/pb\//' "$profile" > "$app_profile"
+grep -v '/internal/pb/' "$profile" > "$app_profile"
 
 check_coverage() {
   report=$(go tool cover -func="$1")

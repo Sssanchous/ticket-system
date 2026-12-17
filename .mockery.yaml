@@ -1,0 +1,18 @@
+dir: "{{.InterfaceDir}}/mocks"
+filename: mocks.go
+pkgname: mocks
+structname: "{{.InterfaceName}}"
+template: testify
+packages:
+  github.com/Sssanchous/ticket-system/ticket/internal/services/ticketService:
+    interfaces:
+      TicketStorage:
+      TicketCache:
+      HistoryClient:
+      NotificationClient:
+  github.com/Sssanchous/ticket-system/history/internal/services/historyService:
+    interfaces:
+      Storage:
+  github.com/Sssanchous/ticket-system/notification/internal/services/notificationService:
+    interfaces:
+      Storage:

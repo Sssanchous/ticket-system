@@ -1,0 +1,7 @@
+kafka_broker: 127.0.0.1:9092
+listen_addr: ":8080"
+grpc_addr: ":50053"
+database_url: postgres://admin@127.0.0.1:5433/tickets_db?sslmode=disable
+redis_addr: 127.0.0.1:6380
+history_addr: 127.0.0.1:50051
+notification_addr: 127.0.0.1:50052

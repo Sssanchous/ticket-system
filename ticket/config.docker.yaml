@@ -1,0 +1,7 @@
+kafka_broker: kafka:9094
+listen_addr: ":8080"
+grpc_addr: ":50053"
+database_url: postgres://admin@postgres:5432/tickets_db?sslmode=disable
+redis_addr: redis:6379
+history_addr: history-service:50051
+notification_addr: notification-service:50052

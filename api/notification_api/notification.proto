@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package tickets.v1;
+
+import "models/ticket_model.proto";
+
+service NotificationService {
+  rpc GetNotifications(EventsRequest) returns (GetNotificationsResponse);
+}
+
+message GetNotificationsResponse {
+  repeated Notification notifications = 1;
+}

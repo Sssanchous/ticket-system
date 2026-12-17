@@ -1,10 +1,11 @@
 syntax = "proto3";
 
 package tickets.v1;
-option go_package = "ticket-system/internal/pb/ticket_api";
 
 import "google/api/annotations.proto";
-import "google/protobuf/timestamp.proto";
+import "models/ticket_model.proto";
+import "history_api/history.proto";
+import "notification_api/notification.proto";
 
 service TicketService {
   rpc CreateTicket(CreateTicketRequest) returns (Ticket) {
@@ -27,23 +28,6 @@ service TicketService {
   }
 }
 
-service HistoryService {
-  rpc GetHistory(EventsRequest) returns (GetHistoryResponse);
-}
-
-service NotificationService {
-  rpc GetNotifications(EventsRequest) returns (GetNotificationsResponse);
-}
-
-message Ticket {
-  int64 id = 1;
-  string title = 2;
-  string description = 3;
-  string status = 4;
-  google.protobuf.Timestamp created_at = 5;
-  google.protobuf.Timestamp updated_at = 6;
-}
-
 message TicketRequest {
   int64 id = 1;
 }
@@ -62,37 +46,4 @@ message ListTicketsResponse {
 message ChangeStatusRequest {
   int64 id = 1;
   StatusChange change = 2;
-}
-
-message StatusChange {
-  string status = 1;
-}
-
-message EventsRequest {
-  int64 ticket_id = 1;
-}
-
-message HistoryEntry {
-  int64 id = 1;
-  int64 event_id = 2;
-  int64 ticket_id = 3;
-  string old_status = 4;
-  string new_status = 5;
-  google.protobuf.Timestamp created_at = 6;
-}
-
-message GetHistoryResponse {
-  repeated HistoryEntry history = 1;
-}
-
-message Notification {
-  int64 id = 1;
-  int64 event_id = 2;
-  int64 ticket_id = 3;
-  string message = 4;
-  google.protobuf.Timestamp created_at = 5;
-}
-
-message GetNotificationsResponse {
-  repeated Notification notifications = 1;
 }

@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package tickets.v1;
+
+import "models/ticket_model.proto";
+
+service HistoryService {
+  rpc GetHistory(EventsRequest) returns (GetHistoryResponse);
+}
+
+message GetHistoryResponse {
+  repeated HistoryEntry history = 1;
+}

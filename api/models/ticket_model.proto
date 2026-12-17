@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package tickets.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message Ticket {
+  int64 id = 1;
+  string title = 2;
+  string description = 3;
+  string status = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message StatusChange {
+  string status = 1;
+}
+
+message HistoryEntry {
+  int64 id = 1;
+  int64 event_id = 2;
+  int64 ticket_id = 3;
+  string old_status = 4;
+  string new_status = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message Notification {
+  int64 id = 1;
+  int64 event_id = 2;
+  int64 ticket_id = 3;
+  string message = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message EventsRequest {
+  int64 ticket_id = 1;
+}

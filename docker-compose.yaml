@@ -1,4 +1,7 @@
 x-ticket-app: &ticket-app
+  environment:
+    CONFIG_PATH: /app/config.yaml
+    PGPASSWORD: admin
   restart: on-failure
   networks:
     - tickets-net
@@ -110,38 +113,33 @@ services:
   history-service:
     <<: *ticket-app
     build:
-      context: .
-      target: history
+      context: ./history
+    volumes:
+      - ./history/config.docker.yaml:/app/config.yaml:ro
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
       ticket-topic-init:
         condition: service_completed_successfully
-    environment:
-      LISTEN_ADDR: ":50051"
-      DATABASE_URL: postgres://admin:admin@postgres:5432/history_db?sslmode=disable
-      KAFKA_BROKER: kafka:9094
 
   notification-service:
     <<: *ticket-app
     build:
-      context: .
-      target: notification
+      context: ./notification
+    volumes:
+      - ./notification/config.docker.yaml:/app/config.yaml:ro
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
       ticket-topic-init:
         condition: service_completed_successfully
-    environment:
-      LISTEN_ADDR: ":50052"
-      DATABASE_URL: postgres://admin:admin@postgres:5432/notification_db?sslmode=disable
-      KAFKA_BROKER: kafka:9094
 
   ticket-service:
     <<: *ticket-app
     build:
-      context: .
-      target: ticket
+      context: ./ticket
+    volumes:
+      - ./ticket/config.docker.yaml:/app/config.yaml:ro
     depends_on:
       ticket-db-init:
         condition: service_completed_successfully
@@ -151,13 +149,6 @@ services:
         condition: service_started
       notification-service:
         condition: service_started
-    environment:
-      LISTEN_ADDR: ":8080"
-      DATABASE_URL: postgres://admin:admin@postgres:5432/tickets_db?sslmode=disable
-      KAFKA_BROKER: kafka:9094
-      REDIS_ADDR: redis:6379
-      HISTORY_ADDR: history-service:50051
-      NOTIFICATION_ADDR: notification-service:50052
     ports:
       - "127.0.0.1:8080:8080"
 

@@ -1,7 +1,4 @@
 .ticket-build/
-/ticket
-/history
-/notification
 /ticket.exe
 /history.exe
 /notification.exe
@@ -9,3 +6,7 @@
 /.agents
 /.codex
 /.aws
+/go.work.sum
+/*/app
+/*/app.exe
+/*/coverage.out
